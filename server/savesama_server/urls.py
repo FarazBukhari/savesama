@@ -89,7 +89,8 @@ _THREADS_CODE = re.compile(r"/(?:@[^/]+/)?(?:post|t)/([A-Za-z0-9_-]+)")
 
 def instagram_shortcode(url: str) -> str | None:
     path = urllib.parse.urlsplit(url).path
-    if path.startswith("/reels/audio/") or path.startswith("/reel/audio/"):
+    # /share/reel/<id>/ looks like /<user>/reel/<code>/, but <id> is no post code.
+    if path.startswith(("/reels/audio/", "/reel/audio/", "/share/")):
         return None
     m = _IG_SHORTCODE.search(path)
     return m.group(1) if m else None

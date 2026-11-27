@@ -244,6 +244,21 @@ class ExtractFlowTest(unittest.TestCase):
         rle = response("", 429, url="https://www.instagram.com/accounts/login/?is_from_rle")
         self.assertEqual(self._all_fail(rle).code, "rate_limited")
 
+    def test_share_link_follows_the_trailing_slash_hop(self):
+        def hop(url):
+            if url.endswith("/BAQxYz12Ab"):
+                return response(status=302, headers={"Location": "/share/reel/BAQxYz12Ab/"})
+            return response(status=302, headers={"Location": "https://www.instagram.com/reel/DgF28H6PcXh/?igsh=x"})
+        with mock.patch.object(net, "request", FakeNet([("GET", "/share/", hop)])):
+            self.assertEqual(instagram.resolve_share("https://www.instagram.com/share/reel/BAQxYz12Ab"),
+                             "https://www.instagram.com/reel/DgF28H6PcXh/?igsh=x")
+
+    def test_dead_share_link(self):
+        with mock.patch.object(net, "request", FakeNet([("GET", "/share/", response("<html></html>"))])):
+            with self.assertRaises(ApiError) as ctx:
+                instagram.resolve_share("https://www.instagram.com/share/reel/BAQxYz12Ab/")
+        self.assertEqual(ctx.exception.code, "not_found")
+
     def test_ruling_restricted_post(self):
         r = response('{"title":"Restricted Video","description":"You must be 18","status":"ok"}')
         self.assertEqual(self._all_fail(r).code, "login_required")

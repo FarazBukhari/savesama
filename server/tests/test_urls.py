@@ -57,6 +57,7 @@ class PostIdTest(unittest.TestCase):
         self.assertEqual(instagram_shortcode("https://www.instagram.com/someuser/p/XyZ/"), "XyZ")
         self.assertIsNone(instagram_shortcode("https://www.instagram.com/reels/audio/1273422726399305/"))
         self.assertIsNone(instagram_shortcode("https://www.instagram.com/someuser/"))
+        self.assertIsNone(instagram_shortcode("https://www.instagram.com/share/reel/BAQxYz12Ab/"))
 
     def test_threads_codes(self):
         self.assertEqual(threads_code("https://www.threads.com/@nasa/post/Decc755lYhC?xmt=1"), "Decc755lYhC")
