@@ -67,6 +67,14 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(info["extractor_version"])
         self.assertEqual(resp.getheader("Access-Control-Allow-Origin"), "*")
 
+    def test_logs_bundle(self):
+        resp, payload = self.req("GET", "/logs")
+        self.assertEqual(resp.status, 200)
+        self.assertTrue(resp.getheader("Content-Type").startswith("text/plain"))
+        self.assertIn("# SaveSama server logs", payload.decode())
+        self.assertIn("(Unit Box)", payload.decode())
+        self.assertEqual(self.req("GET", "/logs", token=None)[0].status, 401)
+
     def test_auth(self):
         for token in (None, "wrong", TOKEN + "x"):
             resp, payload = self.req("GET", "/jobs", token=token)

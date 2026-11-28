@@ -1,7 +1,7 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 
 import { GroupLabel, Segmented, SwitchMark } from '@/components/controls';
@@ -14,8 +14,9 @@ import { PLATFORM_NAMES, PLATFORMS } from '@/lib/links';
 import { qualityLabel } from '@/lib/quality';
 import { radius } from '@/lib/theme';
 import { clearLinks } from '@/state/history';
+import { shareLogs } from '@/state/logs';
 import { settingsStore, type ThemePref } from '@/state/stores';
-import { confirm, haptic, openSheet } from '@/state/ui';
+import { confirm, haptic, openSheet, snack } from '@/state/ui';
 
 function Group({ children }: { children: ReactNode }) {
   const { c } = useTheme();
@@ -92,6 +93,14 @@ export function SettingsScreen() {
   };
   const version = Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? '1.0.0';
   const build = Application.nativeBuildVersion ?? String(Constants.expoConfig?.android?.versionCode ?? 1);
+  const [sharing, setSharing] = useState(false);
+  const onShareLogs = () => {
+    if (sharing) return;
+    setSharing(true);
+    shareLogs()
+      .catch((e: unknown) => snack(`Couldn't share the logs: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => setSharing(false));
+  };
 
   return (
     <LargeTitleScreen title="Settings">
@@ -204,6 +213,16 @@ export function SettingsScreen() {
               onConfirm: clearLinks,
             })
           }
+        />
+      </Group>
+
+      <GroupLabel title="Help" />
+      <Group>
+        <Row
+          icon={<Icon name="ShareNetwork" />}
+          title={sharing ? 'Collecting logs…' : 'Share logs'}
+          helper="When something fails, send this file to the developer. It has the app's and the server's logs, without your pairing code."
+          onPress={onShareLogs}
         />
       </Group>
 

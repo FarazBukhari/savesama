@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import logging.handlers
 import os
 import shutil
 import signal
@@ -14,37 +13,18 @@ import threading
 import time
 import urllib.request
 
-from . import __version__, pairing, update
+from . import __version__, logs, pairing, update
 
 DATA_DIR = os.path.join(os.path.expanduser("~"), ".savesama")
 DEFAULT_PORT = 8765
 
 
-def _setup_logging(verbose: bool) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%H:%M:%S")
-    root = logging.getLogger()
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    console = logging.StreamHandler(sys.stderr)
-    console.setFormatter(fmt)
-    root.addHandler(console)
-    try:
-        fileh = logging.handlers.RotatingFileHandler(os.path.join(DATA_DIR, "server.log"),
-                                                     maxBytes=1_000_000, backupCount=2, encoding="utf-8")
-        fileh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-        root.addHandler(fileh)
-    except OSError:
-        pass
-    if not verbose:
-        logging.getLogger("savesama.ytdlp").setLevel(logging.INFO)
-
-
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="savesama", description="SaveSama download server.")
-    p.add_argument("command", nargs="?", default="serve", choices=["serve", "pair", "stop", "reset-token"],
+    p.add_argument("command", nargs="?", default="serve", choices=["serve", "pair", "stop", "reset-token", "logs"],
                    help="serve (default): run the server; pair: show the pairing QR/link again; "
                         "stop: stop a running server; reset-token: make a new pairing token "
-                        "(unpairs every app)")
+                        "(unpairs every app); logs: save a shareable log bundle")
     p.add_argument("--port", type=int, default=int(os.environ.get("SAVESAMA_PORT", DEFAULT_PORT)))
     p.add_argument("--dir", default=os.environ.get("SAVESAMA_DIR"),
                    help="where finished files wait for the app (default ~/.savesama/downloads)")
@@ -84,6 +64,14 @@ def main(argv: list[str] | None = None) -> None:
     token_path = os.path.join(DATA_DIR, "token")
     if args.command == "stop":
         sys.exit(0 if stop_running() else 1)
+    if args.command == "logs":
+        logs.add_secret(pairing.load_token(token_path) if os.path.exists(token_path) else None)
+        name = args.name or running_name(args.port) or pairing.device_name()
+        path = os.path.join(DATA_DIR, time.strftime("savesama-logs-%Y%m%d-%H%M%S.txt"))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(logs.bundle(DATA_DIR, name))
+        print(f"Saved {path}\nShare that file (it has no pairing token or cookies in it).")
+        return
     if args.command == "reset-token":
         pairing.load_token(token_path, reset=True)
         print("New pairing token created. Restart the server and pair the app again.")
@@ -180,7 +168,8 @@ def _remove_pid(pid: int) -> None:
 
 
 def serve(args, token: str, name: str) -> None:
-    _setup_logging(args.verbose)
+    logs.setup(DATA_DIR, args.verbose)
+    logs.add_secret(token)
     log = logging.getLogger("savesama")
     # Imported here so `savesama pair` stays fast and works even if yt-dlp is broken.
     import yt_dlp.version

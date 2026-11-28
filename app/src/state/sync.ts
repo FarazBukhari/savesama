@@ -2,6 +2,7 @@ import { AccessibilityInfo } from 'react-native';
 
 import { ApiError, type CreateJobsBody, type Job } from '@/lib/api';
 import { IDLE_TRANSFER, stageOf, transferReducer, type TransferEvent } from '@/lib/jobState';
+import { logger } from '@/lib/log';
 
 import { discardLocal, discardPartial, downloadJobFile, TransferError } from './download';
 import { galleryAccess, saveToGallery } from './gallery';
@@ -108,6 +109,7 @@ async function runTransfer(job: Job) {
           : /space|ENOSPC/i.test(String(e))
             ? 'storage'
             : 'transfer';
+    logger.error('transfer', `job ${job.id.slice(0, 8)} (${job.url}) failed: ${failure}`, e);
     dispatch(job.id, { type: 'fail', failure, message: e instanceof Error ? e.message : String(e) });
     if (failure !== 'permission') haptic.error();
   } finally {

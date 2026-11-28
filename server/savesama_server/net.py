@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import socket
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +24,9 @@ SEARCH_BOT_UA = "Googlebot/2.1 (+http://www.google.com/bot.html)"
 ACCEPT_LANGUAGE = "en-US,en;q=0.9"
 
 MAX_PAGE_BYTES = 12 * 1024 * 1024
+
+log = logging.getLogger("savesama.net")
+_UA_NAMES = {DESKTOP_UA: "desktop", CRAWLER_UA: "crawler", SEARCH_BOT_UA: "googlebot"}
 
 
 def ssl_context() -> ssl.SSLContext:
@@ -74,18 +79,44 @@ def request(url: str, *, method: str = "GET", headers: dict | None = None,
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=_SSL), _PlatformOnlyRedirects(follow_redirects))
+    start = time.monotonic()
     try:
-        with opener.open(req, timeout=timeout) as resp:
-            return Response(resp.status, resp.url, resp.headers, resp.read(max_bytes))
-    except urllib.error.HTTPError as e:
         try:
-            body = e.read(max_bytes)
-        except Exception:
-            body = b""
-        return Response(e.code, e.url or url, e.headers, body)
+            with opener.open(req, timeout=timeout) as resp:
+                result = Response(resp.status, resp.url, resp.headers, resp.read(max_bytes))
+        except urllib.error.HTTPError as e:
+            try:
+                body = e.read(max_bytes)
+            except Exception:
+                body = b""
+            result = Response(e.code, e.url or url, e.headers, body)
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, ssl.SSLError) as e:
         reason = getattr(e, "reason", e)
+        log.debug("%s %s [%s] failed after %dms: %r", method, url, _UA_NAMES.get(ua, "custom"),
+                  (time.monotonic() - start) * 1000, reason)
         raise ApiError("network", f"Couldn't reach {urllib.parse.urlsplit(url).hostname}: {reason}") from e
+    _trace(method, url, ua, result, start)
+    return result
+
+
+def _trace(method: str, url: str, ua: str, resp: Response, start: float) -> None:
+    if not log.isEnabledFor(logging.DEBUG):
+        return
+    extra = []
+    if resp.url != url:
+        extra.append(f"final {resp.url}")
+    loc = resp.headers.get("Location") if resp.headers else None
+    if loc:
+        extra.append(f"location {loc}")
+    ctype = (resp.headers.get("Content-Type") if resp.headers else None) or ""
+    log.debug("%s %s [%s] -> %d %s %dB %dms%s", method, url, _UA_NAMES.get(ua, "custom"), resp.status,
+              ctype.split(";")[0], len(resp.body), (time.monotonic() - start) * 1000,
+              "".join(f"; {x}" for x in extra))
+    # JSON answers are small and say why a post failed; HTML pages only matter when they're errors.
+    if resp.status >= 300 or "json" in ctype or resp.body[:1] in (b"{", b"["):
+        snippet = " ".join(resp.body[:1500].decode("utf-8", "replace").split())[:600]
+        if snippet:
+            log.debug("  body: %s", snippet)
 
 
 def status_error(resp: Response, platform: str) -> ApiError | None:

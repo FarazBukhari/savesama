@@ -132,7 +132,7 @@ The app shows the server's message. Each kind of error means:
 | **Unsupported link** (`unsupported_url`) | Not a link from the five supported platforms, or a profile page instead of a post. | Share the post or video itself. |
 | **Can't reach the server** | The app can't connect at all. | Check that the server is running and that both devices use the same Wi-Fi. Then re-pair: home Wi-Fi often gives the phone a new address, and `savesama pair` shows the new one. Guest Wi-Fi networks often block devices from seeing each other. |
 | **Unauthorized** | The app's pairing code doesn't match (for example after `reset-token`). | Pair again. |
-| **Something went wrong** (`internal`) | A bug or an unexpected change on the platform. | Update the extractor (section 1.6). If it persists, send `~/.savesama/server.log` to the developer. |
+| **Something went wrong** (`internal`) | A bug or an unexpected change on the platform. | Update the extractor (section 1.6). If it persists, share the logs (Settings > Share logs, or `savesama logs`) with the developer. |
 
 Platform notes:
 - **YouTube** needs Node.js for full support. The installer adds it. YouTube blocks many cloud
@@ -147,8 +147,10 @@ Platform notes:
   that need joining video and audio, and most audio conversion aren't possible. The app can
   tell, because `GET /api/v1/info` reports `"ffmpeg": false`.
 
-Logs: `~/.savesama/server.log` (Termux: type `cat ~/.savesama/server.log`). For more detail,
-start with `savesama -v`.
+Logs: when something fails, open the app's **Settings > Share logs**: it sends one file with
+both the app's and the server's logs. Without the app, run `savesama logs`; it saves the same
+bundle to `~/.savesama/savesama-logs-<time>.txt`. The file always records full detail;
+`savesama -v` also shows it in the terminal.
 
 ---
 
@@ -195,7 +197,7 @@ If `savesama` isn't found, run `py -m savesama_server` instead.
 ## 5. Reference
 
 ```
-savesama [serve|pair|stop|reset-token] [options]
+savesama [serve|pair|stop|reset-token|logs] [options]
   --port 8765        port to listen on (also SAVESAMA_PORT)
   --dir PATH         where finished files wait for the app (default ~/.savesama/downloads)
   --name NAME        device name shown in the app (default: the phone model or computer name;
@@ -211,7 +213,7 @@ savesama [serve|pair|stop|reset-token] [options]
 | `~/.savesama/token` | pairing secret (readable only by you) |
 | `~/.savesama/jobs.json` | download list, kept across restarts |
 | `~/.savesama/downloads/` | finished files. The app deletes each one after saving it to the gallery. |
-| `~/.savesama/server.log` | log (rotated at 1 MB). The pairing token is never written here. |
+| `~/.savesama/server.log` | detailed log (rotated at 2 MB, 3 old files kept). The pairing token, platform tokens and signed media URLs are never written here. |
 
 How it works and security:
 - The server listens on port 8765 on your local network. Every request except
