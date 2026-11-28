@@ -214,25 +214,13 @@ def check_ruling(code: str) -> ApiError | None:
 
 
 def resolve_share(url: str) -> str:
-    """instagram.com/share/... links redirect to the real post for a crawler UA.
-
-    A link without the trailing slash first redirects to the same share link with it, so keep
-    following until the redirect leaves /share/.
-    """
-    for _ in range(5):
-        resp = net.request(url, ua=net.CRAWLER_UA, follow_redirects=False)
-        loc = resp.headers.get("Location") if resp.headers else None
-        if not loc:
-            break
-        url = urllib.parse.urljoin(url, loc)
-        if net.is_login_url(url):
-            raise ApiError("rate_limited", _RATE_LIMITED)
-        if not is_share_link(url):
-            return url
-    if 200 <= resp.status < 300:
-        target = meta.og_tags(resp.text()).get("url") or ""
-        if instagram_shortcode(target):
-            return target
+    """instagram.com/share/... links redirect to the real post for a crawler UA."""
+    resp = net.request(url, ua=net.CRAWLER_UA, follow_redirects=False)
+    loc = resp.headers.get("Location") if resp.headers else None
+    if loc:
+        return urllib.parse.urljoin(url, loc)
+    if 200 <= resp.status < 300 and instagram_shortcode(resp.url):
+        return resp.url
     raise ApiError("not_found", "Couldn't open that Instagram share link.")
 
 
