@@ -221,9 +221,8 @@ class ExtractFlowTest(unittest.TestCase):
         self.assertIs(res.items[2], yres.items[1])
         self.assertEqual((res.items[2].playlist_index, res.items[2].index), (3, 2))
 
-    def _all_fail(self, ruling):
+    def test_all_strategies_fail_picks_most_specific(self):
         fake = FakeNet([
-            ("GET", "/get_ruling_for_content/", ruling),
             ("GET", "/embed/captioned/", response("<html>no media</html>")),
             ("GET", "instagram.com/", home()),
             ("POST", "/api/graphql", response(fixture("instagram_graphql_null.json"))),
@@ -232,21 +231,7 @@ class ExtractFlowTest(unittest.TestCase):
                 mock.patch.object(ytdlp, "resolve", side_effect=ApiError("rate_limited")):
             with self.assertRaises(ApiError) as ctx:
                 instagram.extract("https://www.instagram.com/p/Gone123/", True)
-        return ctx.exception
-
-    def test_all_strategies_fail_picks_most_specific(self):
-        gone = response('{"message":"Media cannot be found","status":"fail"}', 404)
-        self.assertEqual(self._all_fail(gone).code, "not_found")
-
-    def test_empty_answers_for_a_live_post_are_throttling(self):
-        ok = response('{"title":"","description":"","status":"ok"}')
-        self.assertEqual(self._all_fail(ok).code, "rate_limited")
-        rle = response("", 429, url="https://www.instagram.com/accounts/login/?is_from_rle")
-        self.assertEqual(self._all_fail(rle).code, "rate_limited")
-
-    def test_ruling_restricted_post(self):
-        r = response('{"title":"Restricted Video","description":"You must be 18","status":"ok"}')
-        self.assertEqual(self._all_fail(r).code, "login_required")
+        self.assertEqual(ctx.exception.code, "not_found")
 
     def test_live_photo_embed(self):
         media, img, author = instagram.parse_embed(fixture("instagram_embed_photo.html"))

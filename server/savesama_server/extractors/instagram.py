@@ -11,10 +11,6 @@ logged-out in a desktop browser with devtools, filter the Network tab for "api/g
 copy the doc_id form field of the PolarisLoggedOutDesktopWWWPostRootContentQuery request (yt-dlp's
 instagram extractor tracks it too). The older /graphql/query endpoint answers every anonymous
 request with 401 "Please wait a few minutes" since autumn 2026.
-
-When throttled, GraphQL and the embed answer a live public post with nothing, which reads like a
-deleted post. Before reporting not_found, get_ruling_for_content (the accessibility check
-instagram.com runs, also anonymous) says whether the post really is gone.
 """
 
 from __future__ import annotations
@@ -187,32 +183,6 @@ def via_embed(code: str) -> tuple[dict | None, str | None, str | None]:
     return media, img, author
 
 
-def check_ruling(code: str) -> ApiError | None:
-    """Ask Instagram whether the post exists. The error to report instead of not_found, or None."""
-    try:
-        resp = net.request(
-            "https://www.instagram.com/api/v1/web/get_ruling_for_content/?content_type=MEDIA&target_id="
-            + media_id(code), headers={"X-IG-App-ID": IG_APP_ID, "X-Requested-With": "XMLHttpRequest",
-                                       "Referer": f"https://www.instagram.com/p/{code}/"},
-            follow_redirects=False)
-        if resp.status == 429 or resp.status in (301, 302) or net.is_login_url(resp.url):
-            return ApiError("rate_limited", _RATE_LIMITED)
-        data = json.loads(resp.text())
-    except (ApiError, ValueError):
-        return None
-    if resp.status != 200 or not isinstance(data, dict) or data.get("status") != "ok":
-        return None  # 404 "Media cannot be found": really gone
-    reason = ": ".join(t for t in (data.get("title"), data.get("description")) if t)
-    if "restricted" in reason.lower():
-        return ApiError("login_required", "Instagram only shows this post to logged-in viewers "
-                                          "(age-restricted or limited), and SaveSama never uses accounts.")
-    if reason:
-        return ApiError("unavailable", f"Instagram won't show this post: {reason}"[:300])
-    return ApiError("rate_limited", "Instagram is hiding this post from anonymous requests right now: "
-                                    "it's limiting this server, or the account is private. "
-                                    "Try again in a few minutes.")
-
-
 def resolve_share(url: str) -> str:
     """instagram.com/share/... links redirect to the real post for a crawler UA."""
     resp = net.request(url, ua=net.CRAWLER_UA, follow_redirects=False)
@@ -294,10 +264,7 @@ def extract(url: str, can_mux: bool) -> Resolved:
         log.info("instagram yt-dlp %s: %s", code, e)
         errors.append(e)
 
-    err = most_specific(errors)
-    if err.code == "not_found":
-        err = check_ruling(code) or err
-    raise err
+    raise most_specific(errors)
 
 
 def _resolved(url: str, code: str, info: dict, items: list[Item], via: str) -> Resolved:
