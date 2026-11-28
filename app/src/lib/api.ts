@@ -1,4 +1,5 @@
 import type { Platform } from './links';
+import { logger } from './log';
 import type { Quality } from './quality';
 import { baseUrl } from './pairing';
 
@@ -156,8 +157,11 @@ export function createClient(target: Target, fetchImpl: FetchLike = (...a) => fe
   async function request<T>(
     method: string,
     path: string,
-    opts: { body?: unknown; timeout?: number; signal?: AbortSignal; auth?: boolean } = {},
+    opts: { body?: unknown; timeout?: number; signal?: AbortSignal; auth?: boolean; text?: boolean } = {},
   ): Promise<T> {
+    const started = Date.now();
+    // The body's url is the link being saved: the one thing a bug report must show.
+    const what = `${method} ${path}${(opts.body as { url?: unknown } | undefined)?.url ? ` ${String((opts.body as { url: unknown }).url)}` : ''}`;
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -179,14 +183,24 @@ export function createClient(target: Target, fetchImpl: FetchLike = (...a) => fe
       });
     } catch (e) {
       if (opts.signal?.aborted) throw e;
-      if (timedOut) throw new ApiError('timeout', 'The request timed out.');
-      throw new ApiError('offline', e instanceof Error ? e.message : 'Network request failed');
+      const err = timedOut
+        ? new ApiError('timeout', 'The request timed out.')
+        : new ApiError('offline', e instanceof Error ? e.message : 'Network request failed');
+      logger.warn('api', `${what} -> ${err.code} after ${Date.now() - started}ms`, err.message);
+      throw err;
     } finally {
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onAbort);
     }
-    if (!res.ok) throw await errorFromResponse(res);
+    if (!res.ok) {
+      const err = await errorFromResponse(res);
+      logger.warn('api', `${what} -> ${res.status} ${err.code} in ${Date.now() - started}ms`, err.message || undefined);
+      throw err;
+    }
+    // Successful polls (GET) would drown everything else.
+    if (method !== 'GET') logger.info('api', `${what} -> ${res.status} in ${Date.now() - started}ms`);
     if (res.status === 204) return undefined as T;
+    if (opts.text) return (await res.text()) as T;
     try {
       return (await res.json()) as T;
     } catch {
@@ -207,6 +221,7 @@ export function createClient(target: Target, fetchImpl: FetchLike = (...a) => fe
     retry: (id: string) => request<Job>('POST', `/jobs/${encodeURIComponent(id)}/retry`),
     remove: (id: string) => request<void>('DELETE', `/jobs/${encodeURIComponent(id)}`),
     update: () => request<{ status: string }>('POST', '/maintenance/update'),
+    logs: () => request<string>('GET', '/logs', { timeout: TIMEOUTS.resolve, text: true }),
     fileUrl: (id: string) => `${root}/jobs/${encodeURIComponent(id)}/file`,
     authHeader: (): Record<string, string> => (target.token ? { Authorization: `Bearer ${target.token}` } : {}),
   };

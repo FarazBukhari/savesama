@@ -18,7 +18,7 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 
-from . import download
+from . import download, logs
 from .errors import ApiError
 from .extractors.ytdlp import Cancelled
 from .resolver import Resolver
@@ -150,6 +150,7 @@ class JobManager:
                 self.jobs[job.id] = job
                 jobs.append(job)
                 self.queue.put((job.id, job.attempt))
+                log.info("queued %s: %s item %d, %s, quality %s", job.id[:8], job.url, i, mode, quality)
             self._evict()
         self.save()
         return jobs
@@ -263,6 +264,10 @@ class JobManager:
                 log.error("worker crashed on %s:\n%s", job_id, traceback.format_exc())
 
     def _run(self, job_id: str, attempt: int) -> None:
+        with logs.traced("j", job_id[:8]):
+            self._run_traced(job_id, attempt)
+
+    def _run_traced(self, job_id: str, attempt: int) -> None:
         with self.lock:
             job = self._current(job_id, attempt)
             if job is None or job.status != "queued":
@@ -270,6 +275,7 @@ class JobManager:
             job.status = "running"
             cancel = job.cancel_event
             url, index, mode, quality = job.url, job.item_index, job.mode, job.quality
+        log.info("start %s (attempt %d): %s item %d, %s, quality %s", job_id[:8], attempt, url, index, mode, quality)
         self.save()
         tmpdir = os.path.join(self.tmp_root, f"{job_id}-{attempt}")
         os.makedirs(tmpdir, exist_ok=True)

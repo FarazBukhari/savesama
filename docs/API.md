@@ -222,3 +222,23 @@ Streams the finished file. `409 conflict` if the job isn't `done`.
 Upgrades the extractor (`pip install -U yt-dlp`) and restarts the server process in place.
 Returns `202 {"status": "updating"}` before restarting. The app polls `/info` until
 `extractor_version` changes or 60 s pass.
+
+### `GET /api/v1/logs`
+
+The server's log bundle as `text/plain; charset=utf-8`: a header (server, Python, OS, ffmpeg,
+yt-dlp and JS runtime versions), a line of `#`, then the newest ~3 MB of log lines, oldest first.
+`savesama logs` writes the same bundle to a file.
+
+Each log line is `<UTC ISO-8601 with ms, e.g. 2026-11-28T12:30:01.123Z> <LEVEL> <logger> [<trace>]
+<message>`. `trace` ties together everything one resolve (`r…`) or one job (`j<first 8 of job id>`)
+did, including each platform request with its status, redirects and a short body on JSON or
+error answers; `-` when the line belongs to neither. Continuation lines (tracebacks) don't start
+with a timestamp.
+
+Redacted before anything is written: the pairing token, anonymous platform tokens (LSD, CSRF,
+...), signed CDN query strings (`?[signed]`) and tracking parameters. Post links stay, so a
+shared bundle is enough to reproduce a failure.
+
+The app keeps its own log in the same line format (logger `app`) and its Share logs action
+merges both by timestamp into one file.
+

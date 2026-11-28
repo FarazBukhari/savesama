@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AppState, BackHandler, Platform } from 'react-native';
 
 import { parseLinks } from '@/lib/links';
+import { logger } from '@/lib/log';
 
 import { checkServer, discoverLocal, findServer, LOCAL } from './servers';
 import { activeServer, serversStore, uiStore } from './stores';
@@ -74,6 +75,7 @@ export function useAppLifecycle(ready: boolean) {
 /** Share sheet / pasted text → Preview (one link), Batch (several) or the Grab field (none). */
 export function intakeText(text: string): 'preview' | 'batch' | 'none' {
   const { links } = parseLinks(text);
+  logger.info('intake', `${links.length} link(s) from: ${text.slice(0, 500)}`);
   closeAllSheets();
   if (links.length === 1) {
     openSheet({ kind: 'preview', url: links[0].url });

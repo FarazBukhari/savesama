@@ -12,13 +12,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yt_dlp.version
 
-from . import __version__, update
+from . import __version__, logs, update
 from .errors import ApiError
 from .jobs import JobManager
 from .resolver import Resolver
 from .urls import PLATFORMS
 
 log = logging.getLogger("savesama.http")
+poll_log = logging.getLogger("savesama.http.poll")
 
 MAX_BODY = 64 * 1024
 API = "/api/v1"
@@ -80,9 +81,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _log(self, status: int):
-        level = logging.DEBUG if self.command in ("GET", "HEAD", "OPTIONS") and status < 400 else logging.INFO
+        quiet = self.command in ("GET", "HEAD", "OPTIONS") and status < 400
         path = urllib.parse.urlsplit(getattr(self, "path", "") or "").path
-        log.log(level, "%s %s %s %s", self.client_address[0], self.command, path[:200], status)
+        (poll_log if quiet else log).log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %s",
+                                         self.client_address[0], self.command, path[:200], status)
 
     def _headers(self, status: int, headers: dict):
         self.send_response(status)
@@ -228,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"GET": (self._list, ()), "HEAD": (self._list, ()), "POST": (self._create, ())}.get(method)
         if parts == ["maintenance", "update"] and method == "POST":
             return self._update, ()
+        if parts == ["logs"] and method in ("GET", "HEAD"):
+            return self._logs, ()
         if len(parts) >= 2 and parts[0] == "jobs" and re.fullmatch(r"[0-9a-f]{32}", parts[1]):
             jid = parts[1]
             if len(parts) == 2:
@@ -297,6 +301,14 @@ class Handler(BaseHTTPRequestHandler):
         self._drain()
         update.start(self.server)
         self._json(202, {"status": "updating"})
+
+    def _logs(self):
+        self._drain()
+        body = logs.bundle(name=self.server.device_name).encode("utf-8")
+        self._headers(200, {"Content-Type": "text/plain; charset=utf-8", "Content-Length": len(body),
+                            "Cache-Control": "no-store"})
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _file(self, jid):
         self._drain()

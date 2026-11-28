@@ -1,4 +1,5 @@
 import { ApiError, createClient, TIMEOUTS, verifyServer, type ServerInfo } from '@/lib/api';
+import { logger } from '@/lib/log';
 import { type PairInfo } from '@/lib/pairing';
 
 import { deleteToken, setToken } from './persist';
@@ -28,7 +29,12 @@ export function findServer(host: string, port: number): SavedServer | null {
 
 /** Confirms the server and saves + activates it. Throws ApiError with a client code on failure. */
 export async function pairServer(info: PairInfo): Promise<SavedServer> {
-  const serverInfo = await verifyServer({ host: info.host, port: info.port, token: info.token });
+  logger.info('pair', `pairing ${info.host}:${info.port}`);
+  const serverInfo = await verifyServer({ host: info.host, port: info.port, token: info.token }).catch((e: unknown) => {
+    logger.warn('pair', `pairing ${info.host}:${info.port} failed`, e);
+    throw e;
+  });
+  logger.info('pair', `paired: server ${serverInfo.version}, yt-dlp ${serverInfo.extractor_version}, ffmpeg ${serverInfo.ffmpeg}`);
   const name = info.name || serverInfo.name || `${info.host}:${info.port}`;
   const existing = findServer(info.host, info.port);
   let server: SavedServer;
@@ -136,6 +142,12 @@ export type UpdateOutcome = { kind: 'updated' | 'same'; version: string } | { ki
  * came back) or the 60 s are up.
  */
 export async function updateExtractor(): Promise<UpdateOutcome> {
+  const outcome = await runUpdate();
+  logger.info('update', `extractor update: ${outcome.kind}${'version' in outcome ? ` ${outcome.version}` : ''}`, outcome.kind === 'error' ? outcome.error : undefined);
+  return outcome;
+}
+
+async function runUpdate(): Promise<UpdateOutcome> {
   const server = activeServer();
   const client = clientFor(server);
   if (!server || !client) return { kind: 'timeout' };

@@ -7,10 +7,12 @@ link wait for one extraction instead of each starting their own.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import OrderedDict
 
+from . import logs
 from .errors import ApiError
 from .extractors import facebook, instagram, threads, tiktok, ytdlp
 from .media import Resolved
@@ -18,6 +20,8 @@ from .urls import clean_url
 
 CACHE_TTL = 15 * 60
 CACHE_SIZE = 64
+
+log = logging.getLogger("savesama.resolve")
 
 
 class Resolver:
@@ -28,7 +32,20 @@ class Resolver:
         self._inflight: dict[str, threading.Lock] = {}
 
     def resolve(self, raw_url: object, fresh: bool = False) -> Resolved:
+        with logs.traced("r"):
+            start = time.monotonic()
+            try:
+                res = self._resolve(raw_url, fresh)
+            except ApiError as e:
+                log.info("resolve %r failed after %.1fs: %s", raw_url, time.monotonic() - start, e)
+                raise
+            log.info("resolved %s via %s: %d item(s) [%s] in %.1fs", res.url, res.via, len(res.items),
+                     ",".join(i.type for i in res.items), time.monotonic() - start)
+            return res
+
+    def _resolve(self, raw_url: object, fresh: bool) -> Resolved:
         url, platform = clean_url(raw_url)
+        log.info("resolve %s (%s)%s", url, platform, " fresh" if fresh else "")
         with self._lock:
             key_lock = self._inflight.setdefault(url, threading.Lock())
         try:
@@ -36,6 +53,7 @@ class Resolver:
                 if not fresh:
                     hit = self._get(url)
                     if hit:
+                        log.info("cache hit (%.0fs old)", time.time() - hit.created)
                         return hit
                 res = self._extract(url, platform)
                 res.url = res.url or url

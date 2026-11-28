@@ -16,6 +16,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Overlays } from '@/components/Overlays';
 import { ThemeProvider, useTheme } from '@/components/theme';
+import { initLogs } from '@/state/logs';
 import { getToken } from '@/state/persist';
 import { intakeText, useAppLifecycle } from '@/state/lifecycle';
 import { hydrate, serversStore, settingsStore } from '@/state/stores';
@@ -33,6 +34,7 @@ export default function RootLayout() {
   });
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
+    void initLogs();
     hydrate(getToken)
       .catch(() => undefined)
       .finally(() => setHydrated(true));
